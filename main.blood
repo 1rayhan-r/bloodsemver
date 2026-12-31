@@ -1,0 +1,7 @@
+namespace bloodsemver
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let v = try { parse("1.2.3-alpha.1+build.5")? } catch { _ => return }
+    std.sys.Stdio.write_out(v.to_str())?
+    std.sys.Stdio.write_out("\n")?
+}

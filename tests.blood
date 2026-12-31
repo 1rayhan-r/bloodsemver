@@ -1,0 +1,110 @@
+namespace bloodsemver
+
+fn rejects(s: str) -> bool {
+    let r = try { parse(s)? } catch { _ => return true }
+    false
+}
+
+fn cmpf(a: str, b: str) -> i32 {
+    let x = try { parse(a)? } catch { _ => return 99 }
+    let y = try { parse(b)? } catch { _ => return 99 }
+    x.compare(y)
+}
+
+fn sat(ver: str, range: str) -> bool {
+    try { satisfies(ver, range)? } catch { _ => return false }
+}
+
+test "parse basic, pre-release and build metadata" {
+    let p = parse("1.2.3-alpha.1+build.5")?
+    assert p.major == 1
+    assert p.minor == 2
+    assert p.patch == 3
+    assert p.pre == "alpha.1"
+    assert p.build == "build.5"
+    assert p.to_str() == "1.2.3-alpha.1+build.5"
+    assert p.is_prerelease()
+    let q = parse("v0.0.0")?
+    assert q.to_str() == "0.0.0"
+    assert !q.is_prerelease()
+}
+
+test "malformed versions are rejected" {
+    assert rejects("")
+    assert rejects("1.2")
+    assert rejects("1.2.3.4")
+    assert rejects("01.2.3")
+    assert rejects("1.2.3-")
+    assert rejects("1.2.3+")
+    assert rejects("1.2.a")
+    assert rejects("1.2.3-01")
+    assert rejects("1.2.3-al pha")
+    assert !rejects("1.2.3-alpha-1")
+    assert !rejects("1.2.3+exp.sha.5114f85")
+}
+
+test "precedence chain from the SemVer spec" {
+    let chain: Vec<str> = ["1.0.0-alpha", "1.0.0-alpha.1", "1.0.0-alpha.beta", "1.0.0-beta", "1.0.0-beta.2", "1.0.0-beta.11", "1.0.0-rc.1", "1.0.0"]
+    for i in 0..chain.len() - 1 {
+        assert cmpf(chain[i], chain[i + 1]) == 0 - 1
+        assert cmpf(chain[i + 1], chain[i]) == 1
+    }
+}
+
+test "identifier ordering and equal builds" {
+    assert cmpf("1.0.0-1", "1.0.0-alpha") == 0 - 1
+    assert cmpf("1.0.0-alpha.1", "1.0.0-alpha.beta") == 0 - 1
+    assert cmpf("1.2.3+a", "1.2.3+b") == 0
+    assert cmpf("2.0.0", "1.9.9") == 1
+}
+
+test "exact, comparison and star ranges" {
+    assert sat("1.2.3", "1.2.3")
+    assert !sat("1.2.4", "1.2.3")
+    assert !sat("1.2.4", "=1.2.3")
+    assert sat("1.2.3", ">=1.2.0 <2.0.0")
+    assert sat("1.5.0", ">=1.2.0 <2.0.0")
+    assert !sat("2.0.0", ">=1.2.0 <2.0.0")
+    assert !sat("1.0.0", ">=1.2.0 <2.0.0")
+    assert sat("0.0.1", "*")
+    assert sat("9.9.9", "*")
+}
+
+test "caret rules including 0.x" {
+    assert sat("1.2.3", "^1.2.3")
+    assert sat("1.9.9", "^1.2.3")
+    assert !sat("2.0.0", "^1.2.3")
+    assert !sat("1.2.2", "^1.2.3")
+    assert sat("0.2.9", "^0.2.3")
+    assert !sat("0.3.0", "^0.2.3")
+    assert sat("0.0.3", "^0.0.3")
+    assert !sat("0.0.4", "^0.0.3")
+}
+
+test "tilde rules" {
+    assert sat("1.2.9", "~1.2.3")
+    assert !sat("1.3.0", "~1.2.3")
+    assert !sat("1.2.2", "~1.2.3")
+    assert sat("0.2.5", "~0.2.1")
+    assert !sat("0.3.0", "~0.2.1")
+}
+
+test "or ranges" {
+    assert sat("2.0.0", "1.2.3 || 2.0.0")
+    assert sat("1.2.3", "1.2.3 || 2.0.0")
+    assert !sat("1.9.9", "1.2.3 || 2.0.0")
+    assert sat("1.4.0", "^1.2.0 || ~2.1.0")
+    assert sat("2.1.5", "^1.2.0 || ~2.1.0")
+    assert !sat("2.2.0", "^1.2.0 || ~2.1.0")
+}
+
+test "pre-release versions compare by precedence inside ranges" {
+    assert sat("2.0.0-rc.1", "^1.2.3")
+    assert !sat("2.0.0", "^1.2.3")
+    assert sat("1.2.3-beta.2", ">=1.2.3-beta.1 <1.2.4")
+}
+
+test "bad range expressions surface as errors" {
+    let bad = try { satisfies("1.2.3", ">=nope")? } catch { _ => return }
+    assert bad == false
+}

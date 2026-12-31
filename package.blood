@@ -1,0 +1,5 @@
+Package {
+    name: "bloodsemver"
+    version: "0.1.0"
+    entry: "bloodsemver.main"
+}
